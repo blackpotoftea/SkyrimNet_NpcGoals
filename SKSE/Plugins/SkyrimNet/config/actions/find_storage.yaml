@@ -1,0 +1,11 @@
+name: FindStorage
+description: Search for and claim a storage container for personal belongings
+questEditorId: SNNG_Main
+scriptName: SNNG_Main
+eligibilityFunctionName: FindStorage_IsEligible
+executionFunctionName: FindStorage_Execute
+parameterMapping:
+  - type: dynamic
+    name: akActor1
+    description: The NPC who will search for storage
+enabled: true

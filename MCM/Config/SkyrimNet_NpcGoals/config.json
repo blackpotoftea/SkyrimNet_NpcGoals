@@ -1,0 +1,92 @@
+{
+  "modName": "SkyrimNet_NpcGoals",
+  "displayName": "SkyrimNet NPC Goals",
+  "minMcmVersion": 9,
+  "cursorFillMode": "topToBottom",
+  "pages": [
+    {
+      "pageDisplayName": "Settings",
+      "cursorFillMode": "leftToRight",
+      "content": [
+        {
+          "text": "Mod Information",
+          "type": "header",
+          "position": 0
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 1
+        },
+        {
+          "id": "sModVersion:MCM",
+          "type": "text",
+          "text": "Mod Version",
+          "help": "Current version of SkyrimNet NPC Goals",
+          "valueOptions": {
+            "value": "1.0.0",
+            "sourceType": "ModSettingString"
+          },
+          "position": 2
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 3
+        },
+        {
+          "text": "Debug",
+          "type": "header",
+          "position": 4
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 5
+        },
+        {
+          "id": "bDebugMode:MCM",
+          "text": "Debug Mode",
+          "type": "toggle",
+          "help": "Enable debug console output and logging",
+          "valueOptions": {
+            "sourceType": "ModSettingBool",
+            "defaultValue": false
+          },
+          "position": 6
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 7
+        },
+        {
+          "text": "Actions",
+          "type": "header",
+          "position": 8
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 9
+        },
+        {
+          "id": "TriggerGoodBye",
+          "text": "Trigger GoodBye",
+          "type": "button",
+          "help": "Manually trigger goodbye event",
+          "groupControl": 0,
+          "groupBehavior": "And",
+          "groupConditions": [],
+          "action": {
+            "type": "CallFunction",
+            "form": "SkyrimNet_NpcGoals.esp|0x800",
+            "script": "SNNG_MCM",
+            "function": "OnTriggerGoodBye"
+          },
+          "position": 10
+        }
+      ]
+    }
+  ]
+}

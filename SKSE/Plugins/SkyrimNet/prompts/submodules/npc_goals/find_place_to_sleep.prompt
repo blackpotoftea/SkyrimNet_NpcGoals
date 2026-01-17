@@ -1,0 +1,65 @@
+{% set is_first_person = (render_mode == "full" or render_mode == "thoughts") %} {# version 1.0 #}
+{# Find Place To Sleep - Identify suitable sleeping locations for NPC #}
+
+{% set npcUUID = formid_to_uuid(npcFormId) %}
+{% set npcData = decnpc(npcUUID) %}
+
+[ system ]
+You are analyzing the environment to help {{ npcData.name }} find a suitable place to sleep.
+
+Your task is to identify the BEST sleeping location (bed, bedroll, or coffin for vampires) that {{ npcData.name }} can claim as their shelter.
+
+Consider:
+- {{ npcData.name }}'s race: {{ npcData.race }}
+- {{ npcData.name }}'s class: {{ npcData.class }}
+- Current location: {{ get_location(npcUUID) }}
+- Is indoors: {% if is_indoors %}Yes{% else %}No{% endif %}
+
+**Requirements:**
+- Choose unlocked furniture that is accessible
+- Prefer safe, indoor locations
+- Consider proximity (closer is better)
+
+[ end system ]
+
+[ user ]
+## Available Sleeping Furniture
+
+{% set nearbyFurniture = get_nearby_references_for_entity(npcUUID, 2000, "furniture") %}
+
+{% if nearbyFurniture and length(nearbyFurniture) > 0 %}
+
+**Sleeping locations near {{ npcData.name }}:**
+
+{% for furn in nearbyFurniture %}
+{% if furn.subtype == "bed" or furn.subtype == "bedroll" or furn.subtype == "coffin" %}
+{{ loop.index1 }}. **{{ furn.name }}** ({{ furn.subtype }})
+   - FormID: {{ furn.formID }}
+   - Distance: {{ furn.position.meters }}m {{ furn.position.cardinalDirection }}
+   {% if furn.locked %}- Status: 🔒 LOCKED (skip this){% else %}- Status: 🔓 Available{% endif %}
+{% endif %}
+{% endfor %}
+
+{% set isVampire = npcData.race == "Vampire" or npcData.race == "Vampire Lord" or "Vampire" in npcData.race %}
+
+## Your Task
+
+1. Review the furniture list above
+2. {% if isVampire %}Find a COFFIN ({{ npcData.name }} is a vampire){% else %}Find the best BED or BEDROLL{% endif %}
+3. Ignore any LOCKED furniture
+4. Choose the closest, most suitable option
+
+**IMPORTANT OUTPUT FORMAT:**
+Respond with ONLY the decimal FormID of the chosen furniture. Nothing else. Just the decimal number.
+
+Example response format:
+77495
+
+{% else %}
+
+**No sleeping furniture found near {{ npcData.name }}.**
+
+Respond with exactly: NONE
+
+{% endif %}
+[ end user ]

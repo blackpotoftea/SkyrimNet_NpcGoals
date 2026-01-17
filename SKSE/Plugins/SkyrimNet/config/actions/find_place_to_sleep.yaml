@@ -1,0 +1,11 @@
+name: FindPlaceToSleep
+description: Search for and claim a sleeping location (bed, bedroll, or coffin)
+questEditorId: SNNG_Main
+scriptName: SNNG_Main
+eligibilityFunctionName: FindPlaceToSleep_IsEligible
+executionFunctionName: FindPlaceToSleep_Execute
+parameterMapping:
+  - type: dynamic
+    name: akActor1
+    description: The NPC who will search for a place to sleep
+enabled: true

@@ -1,0 +1,19 @@
+{% set is_first_person = (render_mode == "full" or render_mode == "thoughts") %} {# version 1.0 #}
+{% if is_first_person %}
+    {% if is_plugin_loaded("SkyrimNet_NpcGoals.esp") %}
+
+        {# --- VARIABLES --- #}
+        {% set npc = decnpc(actorUUID) %}
+        {% set npcName = npc.name %}
+
+        {# --- RETRIEVE NPC GOALS FROM PAPYRUS STORAGE --- #}
+        {% set npcGoals = papyrus_util("GetStringValue", npc.UUID, "my_mod_note", "") %}
+
+        {# --- RENDER LOGIC --- #}
+        {% if npcGoals and npcGoals != "" %}
+        ## Current Goals & Objectives
+        {{ npcGoals }}
+        {% endif %}
+
+    {% endif %} {# is_plugin_loaded("SkyrimNet_NpcGoals.esp") #}
+{% endif %} {# if is_first_person #}

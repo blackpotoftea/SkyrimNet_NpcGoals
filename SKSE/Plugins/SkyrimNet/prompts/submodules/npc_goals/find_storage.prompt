@@ -1,0 +1,67 @@
+{% set is_first_person = (render_mode == "full" or render_mode == "thoughts") %} {# version 1.0 #}
+{# Find Storage - Identify suitable container for NPC's belongings #}
+{{ decnpc(npc.UUID).name }}
+
+{# {% set npcUUID = formid_to_uuid(npcFormId) %}  #}
+{% set npcUUID = npc.UUID %}
+{% set npcData = decnpc(npcUUID) %}
+
+[ system ]
+You are analyzing the environment to help {{ npcData.name }} find a suitable container to store personal belongings.
+
+Your task is to identify the BEST storage container (chest, dresser, wardrobe, barrel, sack, etc.) that {{ npcData.name }} can claim for storing items.
+
+Consider:
+- {{ npcData.name }}'s name: {{ npcData.name }}
+- {{ npcData.name }}'s class: {{ npcData.class }}
+- Current location: {{ get_location(npcUUID) }}
+- Is indoors: {% if is_indoors %}Yes{% else %}No{% endif %}
+
+**Requirements:**
+- Choose unlocked containers only
+- Prefer indoor, secure locations
+- Prefer larger containers (chests, wardrobes) over small ones (sacks, barrels)
+- Consider proximity (closer is better)
+- Avoid containers that NPCs regularly use for trading/shops
+
+[ end system ]
+
+[ user ]
+## Available Containers
+
+{% set nearbyContainers = get_nearby_references_for_entity(npcUUID, 2000, "container") %}
+
+{% if nearbyContainers and length(nearbyContainers) > 0 %}
+
+**Found {{ length(nearbyContainers) }} containers near {{ npcData.name }}:**
+
+{% for container in nearbyContainers %}
+{{ loop.index1 }}. **{{ container.name }}**
+   - FormID: {{ container.formID }}
+   - Distance: {{ container.position.meters }}m {{ container.position.cardinalDirection }}
+   - full {{ container }}
+   {% if container.locked %}- Status: 🔒 LOCKED (skip this){% else %}- Status: 🔓 Available{% endif %}
+{% endfor %}
+
+## Your Task
+
+1. Review the container list above
+2. Find the best CHEST, WARDROBE, or DRESSER for personal storage
+3. Ignore any LOCKED containers
+4. Prefer larger, more secure containers
+5. Choose the closest, most suitable option
+
+**IMPORTANT OUTPUT FORMAT:**
+Respond with ONLY the decimal FormID of the chosen container. Nothing else. Just the decimal number.
+
+Example response format:
+77495
+
+{% else %}
+
+**No containers found near {{ npcData.name }}.**
+
+Respond with exactly: NONE
+
+{% endif %}
+[ end user ]
