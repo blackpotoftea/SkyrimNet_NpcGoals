@@ -1,13 +1,23 @@
-{% set is_first_person = (render_mode == "full" or render_mode == "thoughts") %} {# version 1.0 #}
+{% set is_first_person = (render_mode == "full" or render_mode == "thoughts") %} {# version 1.2 #}
 {# Find Place To Sleep - Identify suitable sleeping locations for NPC #}
+{# {% set npcUUID = formid_to_uuid(npcFormId) %}  #}
 
+{# {% set npcUUID = npc.UUID %} #}
 {% set npcUUID = formid_to_uuid(npcFormId) %}
 {% set npcData = decnpc(npcUUID) %}
+
+{# Parse claimed bed FormIDs from context - comma-separated string #}
+{% set claimedBedsRaw = claimedBedFormIDs | default("") %}
+{% if claimedBedsRaw %}
+{% set claimedBedsList = claimedBedsRaw | split(",") %}
+{% else %}
+{% set claimedBedsList = [] %}
+{% endif %}
 
 [ system ]
 You are analyzing the environment to help {{ npcData.name }} find a suitable place to sleep.
 
-Your task is to identify the BEST sleeping location (bed, bedroll, or coffin for vampires) that {{ npcData.name }} can claim as their shelter.
+Your task is to identify the BEST sleeping location (bed, bedroll, or coffin for vampires) that {{ npcData.name }} can claim as their place to sleep.
 
 Consider:
 - {{ npcData.name }}'s race: {{ npcData.race }}
@@ -19,6 +29,7 @@ Consider:
 - Choose unlocked furniture that is accessible
 - Prefer safe, indoor locations
 - Consider proximity (closer is better)
+- **IMPORTANT: Do NOT choose beds that are already claimed by other NPCs!**
 
 [ end system ]
 
@@ -31,12 +42,18 @@ Consider:
 
 **Sleeping locations near {{ npcData.name }}:**
 
+{% if claimedBedsRaw %}
+**Already claimed beds in this location:** {{ claimedBedsRaw }}
+{% endif %}
+
 {% for furn in nearbyFurniture %}
 {% if furn.subtype == "bed" or furn.subtype == "bedroll" or furn.subtype == "coffin" %}
+{% set formIDStr = furn.formID | string %}
+{% set isClaimed = formIDStr in claimedBedsList %}
 {{ loop.index1 }}. **{{ furn.name }}** ({{ furn.subtype }})
    - FormID: {{ furn.formID }}
    - Distance: {{ furn.position.meters }}m {{ furn.position.cardinalDirection }}
-   {% if furn.locked %}- Status: 🔒 LOCKED (skip this){% else %}- Status: 🔓 Available{% endif %}
+   {% if furn.locked %}- Status: 🔒 LOCKED (skip this){% elif isClaimed %}- Status: 🛏️ CLAIMED by another NPC (skip this){% else %}- Status: 🔓 Available{% endif %}
 {% endif %}
 {% endfor %}
 
@@ -47,10 +64,12 @@ Consider:
 1. Review the furniture list above
 2. {% if isVampire %}Find a COFFIN ({{ npcData.name }} is a vampire){% else %}Find the best BED or BEDROLL{% endif %}
 3. Ignore any LOCKED furniture
-4. Choose the closest, most suitable option
+4. **Ignore any CLAIMED furniture (already taken by another NPC)**
+5. Choose the closest, most suitable option from the AVAILABLE ones
 
 **IMPORTANT OUTPUT FORMAT:**
 Respond with ONLY the decimal FormID of the chosen furniture. Nothing else. Just the decimal number.
+If no suitable unclaimed bed is available, respond with: NONE
 
 Example response format:
 77495

@@ -73,18 +73,88 @@
         {
           "id": "TriggerGoodBye",
           "text": "Trigger GoodBye",
-          "type": "button",
+          "type": "text",
           "help": "Manually trigger goodbye event",
-          "groupControl": 0,
-          "groupBehavior": "And",
-          "groupConditions": [],
           "action": {
             "type": "CallFunction",
-            "form": "SkyrimNet_NpcGoals.esp|0x800",
-            "script": "SNNG_MCM",
             "function": "OnTriggerGoodBye"
           },
           "position": 10
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 11
+        },
+        {
+          "text": "Bed Picker",
+          "type": "header",
+          "position": 12
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 13
+        },
+        {
+          "id": "ScanNPCsButton",
+          "text": "Scan Nearby NPCs",
+          "type": "text",
+          "help": "Scan for nearby tracked NPCs within 5000 units. Click this before selecting an NPC!",
+          "action": {
+            "type": "CallFunction",
+            "function": "OnScanNearbyNPCs"
+          },
+          "position": 14
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 15
+        },
+        {
+          "id": "iSelectedNPC:BedPicker",
+          "text": "Select NPC",
+          "type": "enum",
+          "help": "Choose which NPC to assign a bed to. Click 'Scan Nearby NPCs' first to populate this list!",
+          "valueOptions": {
+            "options": ["<Empty>"],
+            "sourceType": "ModSettingInt",
+            "defaultValue": 0
+          },
+          "position": 16
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 17
+        },
+        {
+          "id": "CaptureBedButton",
+          "text": "1. Capture Bed (Aim at bed first)",
+          "type": "text",
+          "help": "Aim at a bed and click this to capture it",
+          "action": {
+            "type": "CallFunction",
+            "function": "OnCaptureBed"
+          },
+          "position": 18
+        },
+        {
+          "text": "",
+          "type": "empty",
+          "position": 19
+        },
+        {
+          "id": "AssignBedButton",
+          "text": "2. Assign Bed to Selected NPC",
+          "type": "text",
+          "help": "Assign the captured bed to the selected NPC",
+          "action": {
+            "type": "CallFunction",
+            "function": "OnAssignBed"
+          },
+          "position": 20
         }
       ]
     }

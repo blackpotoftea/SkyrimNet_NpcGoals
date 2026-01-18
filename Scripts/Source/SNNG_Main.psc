@@ -13,6 +13,9 @@ function startup()
     MiscUtil.PrintConsole("SkyrimNet_NpcGoals Main loaded...")
 endfunction
 
+int Function GetCurrentModVersion()
+    return 1
+EndFunction
 
 Function AskQuest_Execute(Actor akActor1)
     if !akActor1
@@ -25,7 +28,7 @@ Function AskQuest_Execute(Actor akActor1)
     String playerFormId = Game.GetPlayer().GetFormID()
     String contextJson = "{\"npcFormId\":" + npcFormId + ",\"playerFormId\":" + playerFormId + "}"
 
-    debugdebugConsole(akActor1.GetDisplayName() + " is thinking about your quests...")
+    debugConsole(akActor1.GetDisplayName() + " is thinking about your quests...")
     targetAct = akActor1
     ; Send to LLM
     int result = SkyrimNetApi.SendCustomPromptToLLM( \
@@ -78,11 +81,22 @@ Function FindPlaceToSleep_Execute(Actor akActor1)
         return
     endif
 
-    ; Build context with actor FormID
-    String npcFormId = akActor1.GetFormID()
-    String contextJson = "{\"npcFormId\":" + npcFormId + "}"
+    ; Auto-register NPC if not already tracked (required for bed claiming system)
+    if !IsNPCRegistered(akActor1)
+        RegisterNPC(akActor1)
+    endif
 
-    debugdebugConsole(akActor1.GetDisplayName() + " is searching for a place to sleep...")
+    ; Build context with actor FormID and location
+    String npcFormId = akActor1.GetFormID()
+    String locationName = GetActorLocationName(akActor1)
+
+    ; Get list of beds already claimed by other NPCs in this location
+    String claimedBeds = GetClaimedBedFormIDs(locationName, akActor1)
+    debugConsole("Claimed beds in " + locationName + ": '" + claimedBeds + "'")
+
+    String contextJson = "{\"npcFormId\":" + npcFormId + ",\"location\":\"" + locationName + "\",\"claimedBedFormIDs\":\"" + claimedBeds + "\"}"
+
+    debugConsole(akActor1.GetDisplayName() + " is searching for a place to sleep in " + locationName + "...")
     targetAct = akActor1
 
     ; Send to LLM with find_place_to_sleep prompt
@@ -113,8 +127,8 @@ bool Function FindPlaceToSleep_IsEligible(Actor akActor1)
         return false
     endif
 
-    ; Check if actor already has shelter
-    if HasShelter(akActor1)
+    ; Check if actor already has a place to sleep
+    if HasSleepPlace(akActor1)
         debugConsole("FindPlaceToSleep_IsEligible: " + akActor1.GetDisplayName() + " already has a place to sleep")
         return false
     endif
@@ -134,7 +148,7 @@ Function FindStorage_Execute(Actor akActor1)
     String npcFormId = akActor1.GetFormID()
     String contextJson = "{\"npcFormId\":" + npcFormId + "}"
 
-    debugdebugConsole(akActor1.GetDisplayName() + " is searching for storage...")
+    debugConsole(akActor1.GetDisplayName() + " is searching for storage...")
     targetAct = akActor1
 
     ; Send to LLM with find_storage prompt
@@ -236,6 +250,13 @@ Actor[] Function GetAllTrackedNPCs()
     return npcs
 EndFunction
 
+Bool Function IsTrackedNPC(Actor akActor)
+    if !akActor
+        return false
+    endif
+    return StorageUtil.FormListHas(None, mod_prefix+"_tracked_npcs", akActor)
+EndFunction
+
 ; Get count of tracked NPCs
 Int Function GetTrackedNPCCount()
     return StorageUtil.FormListCount(None, mod_prefix+"_tracked_npcs")
@@ -248,15 +269,16 @@ Function GenerateGoal_FindPlaceToSleep(Actor akActor)
         return
     endif
 
-    ; Check if actor already has a shelter assigned
-    if StorageUtil.HasFormValue(akActor, mod_prefix+"_shelter")
-        debugConsole(akActor.GetDisplayName() + " already has a place to sleep assigned")
+    ; Check if actor already has a sleep place assigned in current location
+    if HasSleepPlace(akActor)
+        String locationName = GetActorLocationName(akActor)
+        debugConsole(akActor.GetDisplayName() + " already has a place to sleep in " + locationName)
         return
     endif
 
     ; Set goal for finding a place to sleep
-    String shelterGoal = "find a safe place to sleep and rest"
-    StorageUtil.SetStringValue(akActor, mod_prefix+"_current_goal", shelterGoal)
+    String sleepPlaceGoal = "find a safe place to sleep and rest"
+    StorageUtil.SetStringValue(akActor, mod_prefix+"_current_goal", sleepPlaceGoal)
     debugConsole("Generated place to sleep goal for " + akActor.GetDisplayName())
 EndFunction
 
@@ -323,12 +345,12 @@ Function OnPlaceToSleepFound(String response, int success)
     endif
 
     Form foundForm = Game.GetFormEx(formId)
-    ObjectReference shelterRef = foundForm as ObjectReference
+    ObjectReference sleepPlaceRef = foundForm as ObjectReference
 
-    if shelterRef
-        AssignShelter(targetAct, shelterRef)
-        debugdebugConsole(targetAct.GetDisplayName() + " found a place to sleep: " + shelterRef.GetBaseObject().GetName())
-        SkyrimNetApi.RegisterDialogueToListener(targetAct, Game.GetPlayer(), "I found a good place to sleep. This " + shelterRef.GetBaseObject().GetName() + " will work perfectly.")
+    if sleepPlaceRef
+        AssignSleepPlace(targetAct, sleepPlaceRef)
+        debugConsole(targetAct.GetDisplayName() + " found a place to sleep: " + sleepPlaceRef.GetBaseObject().GetName())
+        SkyrimNetApi.RegisterDialogueToListener(targetAct, Game.GetPlayer(), "I found a good place to sleep. This " + sleepPlaceRef.GetBaseObject().GetName() + " will work perfectly.")
     else
         debugConsole("Error: Could not resolve FormID to ObjectReference: " + response)
         SkyrimNetApi.RegisterDialogueToListener(targetAct, Game.GetPlayer(), "Hmm, that place doesn't seem to exist anymore.")
@@ -342,9 +364,10 @@ Function GenerateGoal_FindStorage(Actor akActor)
         return
     endif
 
-    ; Check if actor already has a storage container assigned
-    if StorageUtil.HasFormValue(akActor, mod_prefix+"_storage")
-        debugConsole(akActor.GetDisplayName() + " already has storage assigned")
+    ; Check if actor already has a storage container assigned in current location
+    if HasStorage(akActor)
+        String locationName = GetActorLocationName(akActor)
+        debugConsole(akActor.GetDisplayName() + " already has storage in " + locationName)
         return
     endif
 
@@ -420,7 +443,7 @@ Function OnStorageFound(String response, int success)
 
     if storageRef
         AssignStorage(targetAct, storageRef)
-        debugdebugConsole(targetAct.GetDisplayName() + " found storage: " + storageRef.GetBaseObject().GetName())
+        debugConsole(targetAct.GetDisplayName() + " found storage: " + storageRef.GetBaseObject().GetName())
         SkyrimNetApi.RegisterDialogueToListener(targetAct, Game.GetPlayer(), "I found a good place to store my things. This " + storageRef.GetBaseObject().GetName() + " will work.")
     else
         debugConsole("Error: Could not resolve FormID to ObjectReference: " + response)
@@ -428,60 +451,257 @@ Function OnStorageFound(String response, int success)
     endif
 EndFunction
 
-; Check if actor has shelter assigned
-Bool Function HasShelter(Actor akActor)
+; ===== LOCATION HELPERS =====
+
+; Get actor's current location name for per-location storage
+String Function GetActorLocationName(Actor akActor)
+    if !akActor
+        return "Unknown"
+    endif
+
+    Location loc = akActor.GetCurrentLocation()
+    if loc
+        String locName = loc.GetName()
+        if locName != ""
+            return locName
+        endif
+    endif
+
+    ; Fallback for outdoor/wilderness areas
+    return "Wilderness"
+EndFunction
+
+; ===== BED UTILITY FUNCTIONS =====
+
+; Get a comma-separated list of FormIDs for beds already claimed in a location
+String Function GetClaimedBedFormIDs(String locationName, Actor excludeActor)
+    String claimedFormIDs = ""
+    int npcCount = StorageUtil.FormListCount(None, mod_prefix+"_tracked_npcs")
+    int i = 0
+    bool first = true
+
+    debugConsole("GetClaimedBedFormIDs: Checking " + npcCount + " tracked NPCs for location '" + locationName + "'")
+
+    while i < npcCount
+        Actor npc = StorageUtil.FormListGet(None, mod_prefix+"_tracked_npcs", i) as Actor
+        if npc && npc != excludeActor
+            String storageKey = mod_prefix+"_sleepPlace_"+locationName
+            ObjectReference npcBed = StorageUtil.GetFormValue(npc, storageKey) as ObjectReference
+            debugConsole("  NPC " + npc.GetDisplayName() + " - key: '" + storageKey + "' - hasBed: " + (npcBed != None))
+            if npcBed
+                if !first
+                    claimedFormIDs += ","
+                endif
+                claimedFormIDs += npcBed.GetFormID()
+                debugConsole("    Found claimed bed FormID: " + npcBed.GetFormID())
+                first = false
+            endif
+        endif
+        i += 1
+    endWhile
+
+    debugConsole("GetClaimedBedFormIDs result: '" + claimedFormIDs + "'")
+    return claimedFormIDs
+EndFunction
+
+; Check if a bed is a double bed by examining its base object name
+Bool Function IsDoubleBed(ObjectReference bedRef)
+    if !bedRef
+        return false
+    endif
+
+    ; Get the base object name - double beds have "Double" in the name
+    ; Examples: NobleBedDouble01, UpperBedDouble01L vs BedrollHay01L
+    Form baseForm = bedRef.GetBaseObject()
+    if !baseForm
+        return false
+    endif
+    string bedName = PO3_SKSEFunctions.GetFormEditorID(baseForm)
+
+    debugConsole("bed base name: "+bedName)
+    if StringUtil.Find(bedName, "Double") >= 0
+        debugConsole("Bed '" + bedName + "' is a double bed")
+        return true
+    endif
+
+    return false
+EndFunction
+
+; Check if a bed is currently occupied by another NPC in the current location
+Bool Function IsBedOccupied(ObjectReference bedRef, Actor excludeActor, String currentLocation)
+    if !bedRef
+        return false
+    endif
+
+    ; Get all tracked NPCs
+    int npcCount = StorageUtil.FormListCount(None, mod_prefix+"_tracked_npcs")
+    int i = 0
+
+    debugConsole("IsBedOccupied check: bedRef FormID=" + bedRef.GetFormID() + ", location=" + currentLocation + ", excludeActor=" + excludeActor.GetDisplayName())
+    debugConsole("  Checking " + npcCount + " tracked NPCs...")
+
+    while i < npcCount
+        Actor npc = StorageUtil.FormListGet(None, mod_prefix+"_tracked_npcs", i) as Actor
+
+        ; Skip the actor we're checking for (they're trying to claim this bed)
+        if npc && npc != excludeActor
+            ; Only check this NPC's bed in the CURRENT location
+            String storageKey = mod_prefix+"_sleepPlace_"+currentLocation
+            ObjectReference npcBed = StorageUtil.GetFormValue(npc, storageKey) as ObjectReference
+
+            debugConsole("  Checking NPC " + npc.GetDisplayName() + " - key: " + storageKey + " - bed: " + (npcBed as String))
+
+            ; If this NPC is using the same bed in this location
+            if npcBed == bedRef
+                debugConsole("  OCCUPIED! Bed already claimed by " + npc.GetDisplayName() + " in " + currentLocation)
+                return true
+            endif
+        endif
+
+        i += 1
+    endWhile
+
+    debugConsole("  Bed is available (not claimed by any tracked NPC)")
+    return false
+EndFunction
+
+; Check if a bed can be claimed by an actor
+Bool Function CanClaimBed(ObjectReference bedRef, Actor akActor, String currentLocation)
+    if !bedRef || !akActor
+        return false
+    endif
+
+    ; Check if bed is occupied in the current location
+    if IsBedOccupied(bedRef, akActor, currentLocation)
+        ; If it's a double bed, it can be shared
+        if IsDoubleBed(bedRef)
+            debugConsole("Bed is occupied but it's a double bed - can be shared")
+            return true
+        else
+            debugConsole("Bed is occupied and it's a single bed - cannot claim")
+            return false
+        endif
+    endif
+
+    return true
+EndFunction
+
+; ===== SLEEP PLACE GETTERS/SETTERS =====
+
+; Check if actor has sleep place assigned in current location
+Bool Function HasSleepPlace(Actor akActor)
     if !akActor
         return false
     endif
-    return StorageUtil.HasFormValue(akActor, mod_prefix+"_shelter")
+    String locationName = GetActorLocationName(akActor)
+    return StorageUtil.HasFormValue(akActor, mod_prefix+"_sleepPlace_"+locationName)
 EndFunction
 
-; Check if actor has storage assigned
+; Check if actor has storage assigned in current location
 Bool Function HasStorage(Actor akActor)
     if !akActor
         return false
     endif
-    return StorageUtil.HasFormValue(akActor, mod_prefix+"_storage")
+    String locationName = GetActorLocationName(akActor)
+    return StorageUtil.HasFormValue(akActor, mod_prefix+"_storage_"+locationName)
 EndFunction
 
-; Assign shelter to actor
-Function AssignShelter(Actor akActor, ObjectReference shelterRef)
-    if !akActor || !shelterRef
-        debugConsole("AssignShelter: Invalid actor or shelter reference")
+; Assign sleep place to actor in their current location
+Function AssignSleepPlace(Actor akActor, ObjectReference sleepPlaceRef)
+    if !akActor || !sleepPlaceRef
+        debugConsole("AssignSleepPlace: Invalid actor or sleep place reference")
         return
     endif
 
-    StorageUtil.SetFormValue(akActor, mod_prefix+"_shelter", shelterRef)
+    ; Auto-register NPC if not already tracked (required for bed claiming system)
+    if !IsNPCRegistered(akActor)
+        RegisterNPC(akActor)
+    endif
+
+    String locationName = GetActorLocationName(akActor)
+
+    ; Check if bed can be claimed (not occupied, or is a double bed)
+    if !CanClaimBed(sleepPlaceRef, akActor, locationName)
+        debugConsole("Cannot assign bed - already occupied by another NPC (single bed)")
+        SkyrimNetApi.RegisterDialogueToListener(akActor, Game.GetPlayer(), "That bed is already being used by someone else. I'll need to find another one.")
+        return
+    endif
+
+    ; Check if overwriting existing sleep place
+    ObjectReference existingSleep = StorageUtil.GetFormValue(akActor, mod_prefix+"_sleepPlace_"+locationName) as ObjectReference
+    if existingSleep
+        debugConsole("WARNING: Overwriting existing sleep place for " + akActor.GetDisplayName() + " in " + locationName)
+        debugConsole("  Old: " + existingSleep.GetBaseObject().GetName() + " → New: " + sleepPlaceRef.GetBaseObject().GetName())
+    endif
+
+    ; Check if it's a double bed
+    Bool isDouble = IsDoubleBed(sleepPlaceRef)
+    if isDouble
+        debugConsole("Assigning DOUBLE bed - can be shared")
+    ElseIf (true)
+        debugConsole("Assigning single bed")
+    endif
+
+    StorageUtil.SetFormValue(akActor, mod_prefix+"_sleepPlace_"+locationName, sleepPlaceRef)
+
+    ; Track this location for the NPC (for dynamic debug listing)
+    if !StorageUtil.StringListHas(akActor, mod_prefix+"_locations", locationName)
+        StorageUtil.StringListAdd(akActor, mod_prefix+"_locations", locationName)
+    endif
+
     StorageUtil.UnsetStringValue(akActor, mod_prefix+"_current_goal")
-    debugConsole("Assigned shelter to " + akActor.GetDisplayName())
+    debugConsole("Assigned sleep place to " + akActor.GetDisplayName() + " in " + locationName + ": " + sleepPlaceRef.GetBaseObject().GetName())
+
+    ; Auto-debug: List all locations for this NPC
+    DebugListNPCLocations(akActor)
 EndFunction
 
-; Assign storage container to actor
+; Assign storage container to actor in their current location
 Function AssignStorage(Actor akActor, ObjectReference storageRef)
     if !akActor || !storageRef
         debugConsole("AssignStorage: Invalid actor or storage reference")
         return
     endif
 
-    StorageUtil.SetFormValue(akActor, mod_prefix+"_storage", storageRef)
+    String locationName = GetActorLocationName(akActor)
+
+    ; Check if overwriting existing storage
+    ObjectReference existingStorage = StorageUtil.GetFormValue(akActor, mod_prefix+"_storage_"+locationName) as ObjectReference
+    if existingStorage
+        debugConsole("WARNING: Overwriting existing storage for " + akActor.GetDisplayName() + " in " + locationName)
+        debugConsole("  Old: " + existingStorage.GetBaseObject().GetName() + " → New: " + storageRef.GetBaseObject().GetName())
+    endif
+
+    StorageUtil.SetFormValue(akActor, mod_prefix+"_storage_"+locationName, storageRef)
+
+    ; Track this location for the NPC (for dynamic debug listing)
+    if !StorageUtil.StringListHas(akActor, mod_prefix+"_locations", locationName)
+        StorageUtil.StringListAdd(akActor, mod_prefix+"_locations", locationName)
+    endif
+
     StorageUtil.UnsetStringValue(akActor, mod_prefix+"_current_goal")
-    debugConsole("Assigned storage to " + akActor.GetDisplayName())
+    debugConsole("Assigned storage to " + akActor.GetDisplayName() + " in " + locationName + ": " + storageRef.GetBaseObject().GetName())
+
+    ; Auto-debug: List all locations for this NPC
+    DebugListNPCLocations(akActor)
 EndFunction
 
-; Get actor's assigned shelter
-ObjectReference Function GetShelter(Actor akActor)
+; Get actor's assigned sleep place for their current location
+ObjectReference Function GetSleepPlace(Actor akActor)
     if !akActor
         return None
     endif
-    return StorageUtil.GetFormValue(akActor, mod_prefix+"_shelter") as ObjectReference
+    String locationName = GetActorLocationName(akActor)
+    return StorageUtil.GetFormValue(akActor, mod_prefix+"_sleepPlace_"+locationName) as ObjectReference
 EndFunction
 
-; Get actor's assigned storage
+; Get actor's assigned storage for their current location
 ObjectReference Function GetStorage(Actor akActor)
     if !akActor
         return None
     endif
-    return StorageUtil.GetFormValue(akActor, mod_prefix+"_storage") as ObjectReference
+    String locationName = GetActorLocationName(akActor)
+    return StorageUtil.GetFormValue(akActor, mod_prefix+"_storage_"+locationName) as ObjectReference
 EndFunction
 
 ; Get actor's current goal
@@ -492,6 +712,64 @@ String Function GetCurrentGoal(Actor akActor)
     return StorageUtil.GetStringValue(akActor, mod_prefix+"_current_goal", "")
 EndFunction
 
+; ===== DEBUG FUNCTIONS =====
+
+; Debug: List all sleep places and storage for an NPC across all locations
+Function DebugListNPCLocations(Actor akActor)
+    if !akActor
+        debugConsole("DebugListNPCLocations: Invalid actor")
+        return
+    endif
+
+    debugConsole("===== " + akActor.GetDisplayName() + " - All Locations =====")
+
+    ; Current location
+    String currentLoc = GetActorLocationName(akActor)
+    debugConsole("Current Location: " + currentLoc)
+
+    ; Get dynamically tracked locations for this NPC
+    int locationCount = StorageUtil.StringListCount(akActor, mod_prefix+"_locations")
+
+    if locationCount == 0
+        debugConsole("  No locations tracked yet for this NPC")
+    else
+        debugConsole("  Total tracked locations: " + locationCount)
+
+        ; Iterate through all tracked locations
+        int i = 0
+        while i < locationCount
+            String loc = StorageUtil.StringListGet(akActor, mod_prefix+"_locations", i)
+
+            ; Mark current location
+            String marker = ""
+            if loc == currentLoc
+                marker = " ← CURRENT"
+            endif
+
+            ObjectReference sleepRef = StorageUtil.GetFormValue(akActor, mod_prefix+"_sleepPlace_"+loc) as ObjectReference
+            ObjectReference storageRef = StorageUtil.GetFormValue(akActor, mod_prefix+"_storage_"+loc) as ObjectReference
+
+            debugConsole("  [" + loc + "]" + marker)
+
+            if sleepRef
+                debugConsole("    Sleep: " + sleepRef.GetBaseObject().GetName() + " (FormID: " + sleepRef.GetFormID() + ")")
+            else
+                debugConsole("    Sleep: NONE")
+            endif
+
+            if storageRef
+                debugConsole("    Storage: " + storageRef.GetBaseObject().GetName() + " (FormID: " + storageRef.GetFormID() + ")")
+            else
+                debugConsole("    Storage: NONE")
+            endif
+
+            i += 1
+        endWhile
+    endif
+
+    debugConsole("===== End of Location List =====")
+EndFunction
+
 ; Clear all goals and assignments for an actor
 Function ClearActorData(Actor akActor)
     if !akActor
@@ -499,7 +777,9 @@ Function ClearActorData(Actor akActor)
         return
     endif
 
-    StorageUtil.UnsetFormValue(akActor, mod_prefix+"_shelter")
+    ; Note: Per-location data (sleepPlace_*, storage_*) is intentionally kept
+    ; Clear only generic/old data
+    StorageUtil.UnsetFormValue(akActor, mod_prefix+"_sleepPlace")
     StorageUtil.UnsetFormValue(akActor, mod_prefix+"_storage")
     StorageUtil.UnsetStringValue(akActor, mod_prefix+"_current_goal")
     StorageUtil.UnsetStringValue(akActor, mod_prefix+"_goals")
@@ -516,7 +796,7 @@ Function GenerateAllPlaceToSleepGoals()
 
     while i < count
         Actor npc = StorageUtil.FormListGet(None, mod_prefix+"_tracked_npcs", i) as Actor
-        if npc && !HasShelter(npc)
+        if npc && !HasSleepPlace(npc)
             GenerateGoal_FindPlaceToSleep(npc)
             generated += 1
         endif
@@ -567,11 +847,10 @@ function debugConsole(string in)
     endif
 EndFunction
 
-function debugdebugConsole(string in)
+function console(string in)
     MiscUtil.PrintConsole("SNNG: "+in)
     Debug.Trace("SNNG: "+in)
 EndFunction
-
 
 bool Function isEnabledDeveloperMode()
     return debubMode
